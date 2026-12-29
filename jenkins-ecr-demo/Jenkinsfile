@@ -1,0 +1,42 @@
+pipeline {
+    agent any
+
+    environment {
+        AWS_REGION = 'eu-north-1'
+        ECR_REGISTRY = '858066263681.dkr.ecr.eu-north-1.amazonaws.com'
+        ECR_REPOSITORY = 'mern-backend'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                sh '''
+                    docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$BUILD_NUMBER jenkins-ecr-demo
+                '''
+            }
+        }
+
+        stage('Login to ECR') {
+            steps {
+                sh '''
+                    aws ecr get-login-password --region $AWS_REGION |
+                    docker login --username AWS --password-stdin $ECR_REGISTRY
+                '''
+            }
+        }
+
+        stage('Push to ECR') {
+            steps {
+                sh '''
+                    docker push $ECR_REGISTRY/$ECR_REPOSITORY:$BUILD_NUMBER
+                '''
+            }
+        }
+    }
+}
