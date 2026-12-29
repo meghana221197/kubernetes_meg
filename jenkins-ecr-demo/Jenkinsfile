@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -8,6 +9,7 @@ pipeline {
     }
 
     stages {
+
         stage('Checkout') {
             steps {
                 checkout scm
@@ -17,7 +19,9 @@ pipeline {
         stage('Build Docker Image') {
             steps {
                 sh '''
-                    docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:build-$BUILD_NUMBER jenkins-ecr-demo
+                    docker build \
+                    -t $ECR_REGISTRY/$ECR_REPOSITORY:build-$BUILD_NUMBER \
+                    jenkins-ecr-demo
                 '''
             }
         }
@@ -34,8 +38,53 @@ pipeline {
         stage('Push to ECR') {
             steps {
                 sh '''
-                    docker push $ECR_REGISTRY/$ECR_REPOSITORY:build-$BUILD_NUMBER
+                    docker push \
+                    $ECR_REGISTRY/$ECR_REPOSITORY:build-$BUILD_NUMBER
                 '''
+            }
+        }
+
+        stage('Update GitOps Repository') {
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: 'github-gitops-token',
+                    usernameVariable: 'GITHUB_USERNAME',
+                    passwordVariable: 'GITHUB_TOKEN'
+                )]) {
+                    sh '''
+                        set -e
+
+                        git config user.name "Jenkins"
+                        git config user.email "jenkins@users.noreply.github.com"
+
+                        sed -i "s|image: .*mern-backend:.*|image: $ECR_REGISTRY/$ECR_REPOSITORY:build-$BUILD_NUMBER|" jenkins-ecr-demo/deployment.yml
+
+                        git add jenkins-ecr-demo/deployment.yml
+
+                        if git diff --cached --quiet; then
+                            echo "No GitOps changes to commit"
+                            exit 0
+                        fi
+
+                        git commit -m "Update image to build-$BUILD_NUMBER"
+
+                        cat > "$WORKSPACE/.git-askpass.sh" <<'EOF'
+#!/bin/sh
+case "$1" in
+    *Username*) printf '%s\\n' "$GITHUB_USERNAME" ;;
+    *Password*) printf '%s\\n' "$GITHUB_TOKEN" ;;
+esac
+EOF
+
+                        chmod 700 "$WORKSPACE/.git-askpass.sh"
+
+                        GIT_ASKPASS="$WORKSPACE/.git-askpass.sh" \
+                        GIT_TERMINAL_PROMPT=0 \
+                        git push origin HEAD:main
+
+                        rm -f "$WORKSPACE/.git-askpass.sh"
+                    '''
+                }
             }
         }
     }
