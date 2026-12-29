@@ -13,6 +13,8 @@ spec:
       labels:
         app: mern-backend
     spec:
+      imagePullSecrets:
+        - name: ecr-registry-secret
       containers:
         - name: mern-backend
           image: 858066263681.dkr.ecr.eu-north-1.amazonaws.com/mern-backend:build-3
